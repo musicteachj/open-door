@@ -10,6 +10,13 @@ version (`0.x.y` while the app is being built, `1.0.0` when it is complete).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A stream test no longer fails on a slow CI runner** (after `v0.9.1`). The test that cancels a
+  question after its turn is saved waited a fixed 0.6 seconds before canceling, and on a slow runner
+  the cancel landed before the turn was saved, so it found no turn to check. It now cancels once the
+  turn exists. This failed `main`'s CI for the `v0.9.1` release; the app itself was not affected.
+
 ## [0.9.1] - 2026-11-28
 
 A polish release after the first deploy. The assistant now shows that it is working from the moment
