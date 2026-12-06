@@ -32,6 +32,21 @@ _TOOLS: tuple[Tool, ...] = (
     cases.MY_CASES_TOOL,
     cases.LIST_TOOL,
 )
+
+
+def refuse_person_written_text(tools: tuple[Tool, ...]) -> None:
+    """Refuse a tool set in which any tool can return text a person wrote. Such a turn must get no
+    proposal tools, and nothing takes them away yet: build that first, then lift this."""
+    untrusted = [tool.name for tool in tools if tool.returns_person_written_text]
+    if untrusted:
+        msg = (
+            f"{', '.join(untrusted)} can return text a person wrote, but every turn is sent the "
+            "proposal tools. Drop the proposal tools from a turn that reads such text first."
+        )
+        raise RuntimeError(msg)
+
+
+refuse_person_written_text(_TOOLS)
 _BY_NAME: dict[str, Tool] = {tool.name: tool for tool in _TOOLS}
 TOOL_DEFINITIONS: list[dict[str, Any]] = [tool.definition for tool in _TOOLS]
 

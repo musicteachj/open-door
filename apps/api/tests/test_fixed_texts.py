@@ -405,3 +405,12 @@ def test_every_phase_6_text_has_an_author_and_an_approval_date() -> None:
         assert author, message
         assert approved_on is not None, message
         date.fromisoformat(approved_on)
+
+
+def test_the_too_many_running_text_names_the_limit() -> None:
+    """The refusal says the number in words, so it must change with `MAX_RUNNING_TURNS`."""
+    from app.modules.assistant.routes import MAX_RUNNING_TURNS
+
+    words = {1: "one", 2: "two", 3: "three", 4: "four"}
+    assert f"You have {words[MAX_RUNNING_TURNS]} questions" in fixed_texts.TOO_MANY_RUNNING_TEXT
+    assert "\u2014" not in fixed_texts.TOO_MANY_RUNNING_TEXT

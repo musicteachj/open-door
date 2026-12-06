@@ -84,6 +84,11 @@ PERSONAL_DATA_TEXT: Final = (
     "That looks like a Social Security or card number. Please take it out; I can't take those."
 )
 STILL_ANSWERING_TEXT: Final = "I'm still answering your last question."
+# Sent as the 409's detail when the sandbox already has `MAX_RUNNING_TURNS` questions running, in
+# any conversation of any persona. Not model text, and not a safety message.
+TOO_MANY_RUNNING_TEXT: Final = (
+    "You have two questions running already. Wait for one to finish, then ask again."
+)
 
 # Shown instead of a conversation whose stored text does not open (a changed key, a damaged row),
 # and sent as the 409's detail when a question is sent to one. The owner approved the words on

@@ -128,6 +128,7 @@ from app.ai.proposals import (
     request_statuses_now,
     unreported_outcomes,
 )
+from app.ai.retry import BUSY_STATUSES, backoff_seconds
 from app.ai.text import error_name, one_line
 from app.ai.tools.base import ToolContext, ToolOutcome, failure, text_block
 from app.ai.tools.registry import TOOL_DEFINITIONS, describe_call, proposes, run_tool
@@ -189,9 +190,10 @@ BUDGET_LOOKUP_TIMEOUT = timedelta(seconds=2)
 # Closing the model's stream, and settling a call, are shielded from cancellation (the first so the
 # upstream request stops and no more billed tokens are generated); this bounds the wait.
 SHIELDED_STEP_TIMEOUT = timedelta(seconds=5)
-# A call the provider refuses with one of these statuses (an overload or a rate limit) was not
-# billed. The turn tries once more after a short wait, under a new reservation (Phase 9a).
-UNBILLED_RETRY_STATUSES = frozenset({429, 529})
+# A call the provider refuses as busy (429 or 529, `BUSY_STATUSES`) was not billed. The turn tries
+# again up to this many times, each under a new reservation, after a jittered wait that starts near
+# the base and doubles (Phase 9a; jitter and the second try from the 2026-12-06 review).
+UNBILLED_RETRIES = 2
 UNBILLED_RETRY_DELAY = timedelta(seconds=1)
 
 # The most characters of a taken-back working note shown as a status line.
@@ -826,8 +828,8 @@ class TurnRun:
         # The guard never ran because of a budget stop. The budget error itself carries 911 and 988,
         # so no escalation event follows it, but the stop is still audited.
         self.budget_stopped = False
-        # The one app-level retry of a call the provider refused as busy (see `UNBILLED_RETRY_*`).
-        self.unbilled_retried = False
+        # The app-level retries of a call the provider refused as busy (see `UNBILLED_RETRY*`).
+        self.unbilled_retries = 0
         # The turn ended with the answer shown but no storable final message: its rounds are
         # stored, its empty last message is not.
         self.answer_without_final = False
@@ -1450,16 +1452,17 @@ class TurnRun:
                 if error.unbilled:
                     # Refused before any work: not billed.
                     await self._settle(reservation, lambda: Decimal(0))
+                    wait = backoff_seconds(self.unbilled_retries, UNBILLED_RETRY_DELAY)
                     if (
-                        error.status_code in UNBILLED_RETRY_STATUSES
-                        and not self.unbilled_retried
+                        error.status_code in BUSY_STATUSES
+                        and self.unbilled_retries < UNBILLED_RETRIES
                         and calls < MAX_MODEL_CALLS
                         and len(self.shown) == shown_before
-                        and self.deadline_loop_s - _clock() > 1
+                        and self.deadline_loop_s - _clock() > wait + 1
                     ):
                         # The same request goes out again and reserves for itself.
-                        self.unbilled_retried = True
-                        await asyncio.sleep(UNBILLED_RETRY_DELAY.total_seconds())
+                        self.unbilled_retries += 1
+                        await asyncio.sleep(wait)
                         continue
                 else:
                     self._keep(reservation)

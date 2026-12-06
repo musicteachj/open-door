@@ -81,3 +81,12 @@ portfolio's slug, not `/portfolio/open-door/`. `AI_MONTHLY_BUDGET_USD` moved int
 parameter, read through the task definition's `secrets`, so the off switch is to set it to `0` and
 force a new deployment of the service, with no commit. [`docs/DEPLOY.md`](../DEPLOY.md) has the
 current settings.
+
+Amended 2026-12-06 (the senior review's hardening): **the full eval run is waived a second time**
+(James, 2026-12-06), for a change to the guard's code that changes no prompt, tool description, or
+model. The guard now retries a call the provider refuses as busy (429 or 529, unbilled) up to twice,
+inside its one 10-second limit, and the escaping of the text it reads catches more disguised
+spellings of its tags. Neither changes the request for any recorded eval input, so CI's offline replay of the
+full set passes unchanged and still tests the plumbing and the graders. What goes unmeasured is the
+same as for prompt 2026-11.5: the live model's answers. The next full `FRESH=1 PRUNE=1` run covers
+both changes.

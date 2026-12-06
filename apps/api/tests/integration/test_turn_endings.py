@@ -388,7 +388,7 @@ async def test_an_overloaded_call_is_tried_once_more(
     assert nets[1] == 0
 
 
-async def test_only_one_unbilled_retry_per_turn(
+async def test_at_most_two_unbilled_retries_per_turn(
     app_engine: AsyncEngine, seeded_sandbox: SeedCompany
 ) -> None:
     transport = PlanTransport(
@@ -398,11 +398,24 @@ async def test_only_one_unbilled_retry_per_turn(
     closing = closing_event(await env.ask())
 
     assert closing == Error("model-unavailable", ERROR_TEXTS["model-unavailable"])
-    assert transport.calls == 2
+    assert transport.calls == 3
     rows = await spend_rows_of(env, (await env.last_turn()).id)
     nets = net_per_reservation(rows)
-    assert len(nets) == 3
-    assert nets[1] == nets[2] == 0
+    # The guard, then three refused calls that each net to nothing.
+    assert len(nets) == 4
+    assert nets[1] == nets[2] == nets[3] == 0
+
+
+async def test_a_call_busy_twice_then_answered_completes(
+    app_engine: AsyncEngine, seeded_sandbox: SeedCompany
+) -> None:
+    busy = raw_plan([], "end_turn", ModelUnavailable("busy", status_code=429, unbilled=True))
+    transport = PlanTransport(busy, busy, text_plan("You get 40 hours."))
+    env = await make_env(app_engine, seeded_sandbox, transport=transport)
+    closing = closing_event(await env.ask())
+
+    assert isinstance(closing, TurnCompleted)
+    assert transport.calls == 3
 
 
 async def test_a_failure_after_text_keeps_the_reservation_and_is_not_retried(

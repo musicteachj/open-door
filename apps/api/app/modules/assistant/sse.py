@@ -20,7 +20,8 @@ import asyncio
 import contextlib
 import json
 import logging
-from collections.abc import AsyncGenerator
+from collections import Counter
+from collections.abc import AsyncGenerator, Hashable
 from typing import Any, Protocol
 
 import anyio
@@ -61,20 +62,43 @@ def encode_event(event: TurnEvent) -> bytes:
 
 class StreamTracker:
     """Counts the turn streams still open, so the app's shutdown can wait for them to save their
-    turns before it closes the database engine (uvicorn does not wait for a canceled request)."""
+    turns before it closes the database engine (uvicorn does not wait for a canceled request).
+
+    It also counts each person's open streams (`try_open`), to hold one visitor to a few at once in
+    this process. The check and the count are one step with no `await` between them, so requests
+    that arrive together can't all slip under the limit, and a turn left `running` by a process
+    that died holds no count here."""
 
     def __init__(self) -> None:
         self._open = 0
+        self._by_owner: Counter[Hashable] = Counter()
 
     @property
     def open_count(self) -> int:
         return self._open
 
-    def opened(self) -> None:
-        self._open += 1
+    def open_count_of(self, owner: Hashable) -> int:
+        return self._by_owner[owner]
 
-    def closed(self) -> None:
+    def opened(self, owner: Hashable | None = None) -> None:
+        self._open += 1
+        if owner is not None:
+            self._by_owner[owner] += 1
+
+    def try_open(self, owner: Hashable, limit: int) -> bool:
+        """Count a stream for `owner` and return True, or return False and count nothing when they
+        already have `limit` open."""
+        if self._by_owner[owner] >= limit:
+            return False
+        self.opened(owner)
+        return True
+
+    def closed(self, owner: Hashable | None = None) -> None:
         self._open -= 1
+        if owner is not None:
+            self._by_owner[owner] -= 1
+            if self._by_owner[owner] <= 0:
+                del self._by_owner[owner]
 
     async def wait_until_idle(self, timeout_seconds: float) -> bool:
         """Wait for every stream to close. Returns False if some were still open at the limit.
@@ -123,11 +147,13 @@ class TurnStream:
         heartbeat_seconds: float,
         tracker: StreamTracker | None = None,
         counted: bool = False,
+        owner: Hashable | None = None,
     ) -> None:
         self._run = run
         self._events = run.events()
         self._heartbeat = float(heartbeat_seconds) if heartbeat_seconds > 0 else None
         self._tracker = tracker
+        self._owner = owner
         self._pending: asyncio.Task[TurnEvent | None] | None = None
         self._scope: anyio.CancelScope | None = None
         self._started = False
@@ -136,7 +162,7 @@ class TurnStream:
         # `counted`: the caller already opened the tracker for this stream's start, and this takes
         # over that count, so the shutdown's drain also waits for a turn that is still starting.
         if tracker is not None and not counted:
-            tracker.opened()
+            tracker.opened(owner)
 
     def __aiter__(self) -> "TurnStream":
         return self
@@ -191,7 +217,7 @@ class TurnStream:
                 await self._stop()
         finally:
             if self._tracker is not None:
-                self._tracker.closed()
+                self._tracker.closed(self._owner)
 
     async def _stop(self) -> None:
         pending, self._pending = self._pending, None
