@@ -29,7 +29,8 @@ the database's own rows, and each is kept on a timer of its own:
 - **Application logs** go to CloudWatch Logs and are kept 14 days. They carry client IP addresses
   (the security log's `clientIp` and uvicorn's access log line) and no conversation content.
 - **Load balancer access logs** go to an S3 bucket and are kept 14 days. They carry client IP
-  addresses and request paths.
+  addresses and full request URLs, query strings included, so a handbook or directory search's
+  words (`?q=`) are kept there too (an accepted risk in `docs/THREAT-MODEL.md`).
 - **Daily snapshots of the Postgres data volume** are kept 7 days. A sandbox deleted after 24 hours
   can therefore still sit in a snapshot for up to 7 more days (a backup, not reachable by the app).
   The rows are encrypted at rest, but nothing shreds the keys: each data key is stored wrapped in
@@ -223,7 +224,7 @@ service is built.
 **Old plaintext may linger briefly.** Migration 0012 deleted every sandbox and dropped the plaintext
 columns, but Postgres keeps the dropped and deleted data in dead rows and in its write-ahead log
 until a vacuum and the log's recycling. Only the development databases that ran Phase 4 and 5 are
-affected, since nothing is deployed.
+affected, since nothing was deployed until after Phase 8.
 
 The sandbox is fictional, the landing page asks visitors not to enter real personal information,
 and everything is deleted with the sandbox after 24 hours.
@@ -595,7 +596,8 @@ the audit table. The events are `security.session_invalid`, `security.origin_rej
 The access log (uvicorn's, one line per request) leaves out the two health paths,
 `/api/v1/health` and `/api/v1/health/live`, which probes call every few seconds, and logs every
 other path without its query string, so a search's words (what a person typed) never reach it
-(Phase 8's security review). A statement or lock
+(Phase 8's security review). The load balancer's own access log does keep them (see "Where it
+runs" above). A statement or lock
 timeout logs a warning with only the SQLSTATE code (`57014` or `55P03`). A request body over 64 KiB
 is refused with a 413 and logs nothing about its contents.
 

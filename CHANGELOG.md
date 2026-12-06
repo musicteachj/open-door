@@ -10,6 +10,19 @@ version (`0.x.y` while the app is being built, `1.0.0` when it is complete).
 
 ## [Unreleased]
 
+### Changed
+
+- **The README says the app is live and shows reviewers around** (senior review follow-up,
+  2026-12-06). It opens with the live address and the walkthrough's poster, adds a diagram of how a
+  question is answered and a "where to look" table into the code, and says in plain words what the
+  scoreboard shows, including that it measured prompt 2026-11.4 while production runs 2026-11.5.
+  `DEPLOY.md`, the roadmap, the backlog, the data inventory, and the project rules no longer say
+  nothing is deployed.
+- **The threat model is current with the deploy.** Phase 9's residual risks are closed against
+  `portfolio-infra`; the deploy role's row is filled in; two accepted risks are added (a
+  compromised deploy could reach the shared server, and the load balancer's access logs keep search
+  words); and the data inventory says those logs keep query strings.
+
 ### Fixed
 
 - **A stream test no longer fails on a slow CI runner** (after `v0.9.1`). The test that cancels a

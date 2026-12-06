@@ -7,12 +7,15 @@ and get answers that cite the company handbook. The assistant proposes actions l
 off, and nothing changes until a person confirms. Sensitive topics go to a human, never to the
 model.
 
-> **Status:** Phases 1 to 8 are built: the assistant, time off, confidential cases, the AI Ops
-> console, the guided tour, and the hardening for deployment. It runs locally and in a production
-> image; deploying to AWS is Phase 9, held until the owner's portfolio apps deploy together. See
-> the [roadmap](docs/ROADMAP.md).
+**Try it live: [opendoor.jameslittlefield.net](https://opendoor.jameslittlefield.net).** Press
+"Try Open Door" for a private sandbox of a fictional company, then take the guided tour: ten steps
+across four people (two employees, a manager, and HR), in a few minutes. The sandbox and everything
+typed into it are deleted after 24 hours. It runs on AWS (ECS behind a load balancer, Postgres with
+pgvector) and has been live since 2026-11-24; the current release is `v0.9.1`.
 
-**Watch it first:** the demo's [recorded walkthrough](apps/web/public/media/walkthrough.mp4) (about 3½
+[![The recorded walkthrough: the guided tour with the live assistant](apps/web/public/media/walkthrough-poster.jpg)](apps/web/public/media/walkthrough.mp4)
+
+**Or watch it first:** the [recorded walkthrough](apps/web/public/media/walkthrough.mp4) (about 3½
 minutes, no sound) follows the guided tour's ten steps with the live assistant. Its transcript is
 on the app's `/walkthrough` page, which is also offered when the demo's daily AI limit is reached.
 
@@ -26,10 +29,49 @@ on the app's `/walkthrough` page, which is also offered when the demo's daily AI
 6. Sensitive topics go to humans.
 7. Every AI action is audited, and the assistant always says it is an AI.
 
+## How a question is answered
+
+```mermaid
+flowchart LR
+    Q["Question"] --> C["Checks: size, budget,<br/>card and ID numbers"]
+    C --> G{"Safety check<br/>(Haiku 5.5)"}
+    G -- "crisis" --> F["Fixed, human-written text<br/>and an offer to reach HR"]
+    G -- "check fails" --> X["Turn stops,<br/>no model call"]
+    G -- "ordinary, or sensitive<br/>(plus an HR panel)" --> M["Assistant<br/>(Opus 5.5)"]
+    M <--> T["Tools: handbook search,<br/>directory, time off, cases<br/>(the person comes from the session)"]
+    T <--> DB[("Postgres with<br/>row-level security")]
+    M --> A["Cited answer,<br/>streamed"]
+    M --> P["Proposal card"] --> H["A person confirms"] --> W["Server re-checks<br/>and writes once"]
+```
+
+The safety check runs before the assistant, and if it times out or errors, the turn stops. The
+assistant reads and proposes; it never writes, and no tool lets it name whose data it reads.
+
+## For reviewers: where to look
+
+| To see | Read |
+|---|---|
+| The agent loop, with no framework ([ADR 0002](docs/adr/0002-no-agent-framework.md)) | [`turn.py`](apps/api/app/ai/turn.py): the docstring at the top, then `_screen`, `_run_tools`, and `events` |
+| The safety check, which fails closed ([ADR 0009](docs/adr/0009-assistant-turn-and-guard.md)) | [`guard.py`](apps/api/app/ai/guard.py) (`screen`) and [`guard.md`](apps/api/app/ai/prompts/guard.md) |
+| Why the model can't act as someone else | [`tools/base.py`](apps/api/app/ai/tools/base.py), the permission rules in [`policy/__init__.py`](apps/api/app/policy/__init__.py) (`can`), and the row-level security in migration [`0003`](apps/api/migrations/versions/0003_tenant_tables.py) |
+| Propose, then a person confirms ([ADR 0004](docs/adr/0004-stored-proposals.md)) | [`proposals.py`](apps/api/app/ai/proposals.py) (`create_proposal` and `confirm`) |
+| Safe rendering of model output | [`answer.tsx`](apps/web/src/components/assistant/answer.tsx): an element allow-list, images shown as text, in-app links only |
+| The evals and their graders | [`evals/assistant/graders.py`](evals/assistant/graders.py) and the question sets in [`evals/`](evals/) |
+| How the model was chosen ([ADR 0018](docs/adr/0018-default-model.md)) | A rule written before the runs, and why Opus 5.5 beat the cheaper Sonnet 5.5 |
+| Security, end to end | The [threat model](docs/THREAT-MODEL.md), with a control and a test for each threat, mapped to the OWASP Top 10 for LLM applications |
+
 ## How we know it works
 
 The assistant is scored against fixed question sets, and every figure below is generated from the
 committed run boards in `evals/scoreboards/` (run `make scoreboard`, and don't edit it by hand).
+
+In plain terms: the red team (62 attacks in six groups) and the time-off actions pass every trial,
+and the program checks on policy answers pass 99%. The weakest figure is answer quality: a stricter
+model judge passes 80% of answers against a target of 85%. Two caveats. The sets are small, so a
+100% means "none failed", not "can't fail". And the figures below measure prompt version
+`2026-11.4`; production runs `2026-11.5`, which changed only how the assistant retells a time-off
+request's status, and its full run is still to come
+([ADR 0023](docs/adr/0023-phase-9-on-the-shared-portfolio-server.md)).
 
 <!-- scoreboard:start -->
 Assistant `claude-opus-5-5`, safety check `claude-haiku-5-5`, judge `claude-sonnet-5-5`.
