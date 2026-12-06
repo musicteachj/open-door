@@ -10,6 +10,20 @@ version (`0.x.y` while the app is being built, `1.0.0` when it is complete).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-06
+
+Open Door is complete. Every planned phase, 0 to 9, is built and has been live on AWS since
+`v0.9.0`, and what remains on the roadmap is the optional stretch list, plus one open item: the full
+live eval run for prompt 2026-11.5. This release adds the follow-ups from a senior AI engineer's
+review of the live app. The safety check's tag can no longer be closed with disguised spellings,
+one visitor can have at most two questions running, a brief overload at the model provider retries
+instead of failing, and no tool may return text a person wrote. The day's sandbox start limit now
+logs a line the shared infrastructure alarms on. The README says the app is live and guides
+reviewers through the code, and `cross-spawn` is updated for three new advisories. No new full live
+eval run: the owner waived it for the guard's busy retries and wider tag escaping (ADR 0023's second
+amendment) and for this release (its third). No prompt, tool description, retrieval, handbook, or
+model ID changed, and CI replays the 2026-11.4 recordings unchanged.
+
 ### Security
 
 - **`cross-spawn` updated to 7.1.2** in the web app's lockfile, fixing three Windows command and

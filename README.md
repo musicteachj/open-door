@@ -11,7 +11,7 @@ model.
 "Try Open Door" for a private sandbox of a fictional company, then take the guided tour: ten steps
 across four people (two employees, a manager, and HR), in a few minutes. The sandbox and everything
 typed into it are deleted after 24 hours. It runs on AWS (ECS behind a load balancer, Postgres with
-pgvector) and has been live since 2026-11-24; the current release is `v0.9.1`.
+pgvector) and has been live since 2026-11-24; the current release is `v1.0.0`.
 
 [![The recorded walkthrough: the guided tour with the live assistant](apps/web/public/media/walkthrough-poster.jpg)](apps/web/public/media/walkthrough.mp4)
 
