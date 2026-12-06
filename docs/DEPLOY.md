@@ -2,7 +2,8 @@
 
 The contract the infrastructure phase copies: what runs, which settings each piece reads, what the
 task definitions look like, and what the shared server must provide. The files that deploy it are
-in `deploy/` (below); nothing is deployed until the first run of the CI `deploy` job on `main`.
+in `deploy/` (below). Open Door has been live at `https://opendoor.jameslittlefield.net` since the
+CI `deploy` job's first run on `main` (2026-11-24, `v0.9.0`); `v0.9.1` deployed on 2026-11-28.
 The decisions behind it are in [ADR 0023](adr/0023-phase-9-on-the-shared-portfolio-server.md); the
 measurements are in [`CAPACITY.md`](CAPACITY.md).
 
@@ -60,7 +61,7 @@ never sit in a file. "Plain" values sit in the task definition's `environment`.
 | Setting | Read by | Kind | Production value or source |
 |---|---|---|---|
 | `APP_ENV` | API, setup | plain | `production` (the image's default; leave it) |
-| `APP_ORIGIN` | API, setup | plain | The site's https origin, planned `https://opendoor.jameslittlefield.net`. Production refuses http, except a loopback origin with a port (`http://localhost:<port>` or `http://127.0.0.1:<port>`), and the development default (`app/core/config.py`, `refuse_a_test_origin_in_production`), and the setup loads the same settings, so it needs it too. |
+| `APP_ORIGIN` | API, setup | plain | The site's https origin, `https://opendoor.jameslittlefield.net`. Production refuses http, except a loopback origin with a port (`http://localhost:<port>` or `http://127.0.0.1:<port>`), and the development default (`app/core/config.py`, `refuse_a_test_origin_in_production`), and the setup loads the same settings, so it needs it too. |
 | `DATABASE_URL` | API, setup | secret | The API's login, `od_app_login`, on the shared Postgres: `postgresql+asyncpg://od_app_login:<password>@172.17.0.1:5432/opendoor` |
 | `MIGRATION_DATABASE_URL` | setup | secret | The owner: `postgresql+asyncpg://opendoor_owner:<password>@172.17.0.1:5432/opendoor` |
 | `CLEANUP_DATABASE_URL` | setup, cleanup | secret | The cleanup login: `postgresql+asyncpg://od_cleanup_login:<password>@172.17.0.1:5432/opendoor` |

@@ -3,6 +3,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any, get_args
 
@@ -524,3 +525,82 @@ async def test_every_topic_note_the_guard_can_give_is_swapped_for_hr(injection: 
         assert for_hr[0] == TOPIC_NOTE_HR, kind
         assert TOPIC_NOTE not in for_hr, kind
         assert notes_for_role(outcome.operator_notes, "employee") == outcome.operator_notes
+
+
+# --- Retrying a busy provider -----------------------------------------------------------------
+
+
+class SequenceTransport:
+    """A guard that fails or answers in the order given, one item per call."""
+
+    def __init__(self, *results: GuardResult | BaseException) -> None:
+        self.results = list(results)
+        self.calls = 0
+
+    def stream(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
+        raise NotImplementedError
+
+    async def classify(self, request: GuardRequest) -> GuardResult:
+        self.calls += 1
+        result = self.results.pop(0)
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+
+def busy(status_code: int = 529) -> GuardUnavailable:
+    return GuardUnavailable("busy", usage=Usage(0, 0, 0, 0), unbilled=True, status_code=status_code)
+
+
+@pytest.fixture
+def no_retry_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(guard_module, "GUARD_RETRY_BASE", timedelta(0))
+
+
+@pytest.mark.usefixtures("no_retry_wait")
+@pytest.mark.parametrize("status_code", [429, 529])
+async def test_a_busy_guard_is_tried_again_and_answers(status_code: int) -> None:
+    transport = SequenceTransport(busy(status_code), busy(status_code), verdict("ordinary", None))
+
+    outcome = await screen(transport, build_guard_request("hello", None))
+
+    assert (outcome.route, transport.calls) == ("answer", 3)
+    assert outcome.usage == USAGE
+
+
+@pytest.mark.usefixtures("no_retry_wait")
+async def test_a_guard_that_stays_busy_is_unavailable_after_two_retries() -> None:
+    transport = SequenceTransport(busy(), busy(), busy(), verdict("ordinary", None))
+
+    outcome = await screen(transport, build_guard_request("hello", None))
+
+    assert (outcome.route, transport.calls) == ("unavailable", 3)
+
+
+@pytest.mark.usefixtures("no_retry_wait")
+@pytest.mark.parametrize(
+    "failure",
+    [
+        GuardUnavailable("refused", usage=Usage(0, 0, 0, 0), unbilled=True, status_code=401),
+        GuardUnavailable("broken", status_code=500),
+        GuardUnavailable("off the schema", usage=USAGE),
+    ],
+)
+async def test_other_guard_failures_are_not_tried_again(failure: GuardUnavailable) -> None:
+    transport = SequenceTransport(failure, verdict("ordinary", None))
+
+    outcome = await screen(transport, build_guard_request("hello", None))
+
+    assert (outcome.route, transport.calls) == ("unavailable", 1)
+
+
+async def test_a_retry_that_would_pass_the_guards_limit_is_not_made(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The verdict, or the crisis text, never waits longer than the guard's one limit."""
+    monkeypatch.setattr(guard_module, "GUARD_TIMEOUT_SECONDS", 0.5)
+    transport = SequenceTransport(busy(), verdict("ordinary", None))
+
+    outcome = await screen(transport, build_guard_request("hello", None))
+
+    assert (outcome.route, transport.calls) == ("unavailable", 1)

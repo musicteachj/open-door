@@ -108,9 +108,11 @@ async def test_a_cancel_after_the_turn_is_added_but_before_the_response_does_not
     """uvicorn's graceful-shutdown cancel is a plain `task.cancel()`, which no anyio shield
     blocks."""
     real_begin: Any = TurnRun.begin.__func__  # type: ignore[attr-defined]
+    row_added = asyncio.Event()
 
     async def slow_begin(cls: type[TurnRun], *args: Any, **kwargs: Any) -> TurnRun:
         run: TurnRun = await real_begin(cls, *args, **kwargs)
+        row_added.set()
         await asyncio.sleep(1.5)  # The row is added; a cancel lands here.
         return run
 
@@ -118,7 +120,9 @@ async def test_a_cancel_after_the_turn_is_added_but_before_the_response_does_not
     async with running_app(database_settings, created_tenant_ids, ScriptedTransport()) as session:
         call = RawCall(session, SICK)
         task = asyncio.create_task(call.run())
-        await asyncio.sleep(0.6)
+        # Cancel once the row exists, however long the start took to get there: a fixed wait
+        # canceled before the row on a slow runner, and the test found no turn to check.
+        await asyncio.wait_for(row_added.wait(), timeout=10)
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task

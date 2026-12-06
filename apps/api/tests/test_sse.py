@@ -414,3 +414,28 @@ async def test_the_tracker_measures_its_limit_by_the_clock_not_by_its_sleeps(
     assert await tracker.wait_until_idle(0.5) is False
 
     assert loop.time() - started < 0.5 + 0.35  # One sleep past the limit at most.
+
+
+# --- Each person's open streams ---------------------------------------------------------------
+
+
+def test_try_open_counts_up_to_the_limit_and_no_further() -> None:
+    tracker = StreamTracker()
+
+    results = [tracker.try_open("priya", 2) for _ in range(3)]
+
+    assert results == [True, True, False]
+    assert (tracker.open_count_of("priya"), tracker.open_count) == (2, 2)
+    assert tracker.try_open("dana", 2)
+
+
+async def test_closing_a_counted_stream_gives_the_persons_place_back() -> None:
+    tracker = StreamTracker()
+    assert tracker.try_open("priya", 1)
+    stream = TurnStream(
+        FakeRun(), heartbeat_seconds=0, tracker=tracker, counted=True, owner="priya"
+    )
+    await stream.aclose()
+
+    assert (tracker.open_count_of("priya"), tracker.open_count) == (0, 0)
+    assert tracker.try_open("priya", 1)

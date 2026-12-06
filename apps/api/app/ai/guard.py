@@ -12,6 +12,7 @@ import json
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import timedelta
 from decimal import Decimal
 from functools import partial
 from typing import Any, Final, Literal
@@ -29,6 +30,7 @@ from app.ai.pricing import (
     turn_call_cost,
 )
 from app.ai.prompts.versions import GUARD_PREVIOUS_ANSWER_TAG, guard_prompt
+from app.ai.retry import BUSY_STATUSES, backoff_seconds
 from app.ai.text import error_name, neutralize
 from app.ai.transport import (
     GUARD_MAX_TOKENS,
@@ -91,6 +93,12 @@ INJECTION_NOTE = (
 
 CRISIS_KINDS: Final = ("self_harm", "threat_of_violence")
 GUARD_TAGS: Final = (GUARD_NEW_MESSAGE_TAG, GUARD_PREVIOUS_ANSWER_TAG)
+# A guard call the provider refused as busy is tried again this many times at most, after a
+# jittered wait that starts near this base and doubles, while at least the minimum is left of the
+# guard's limit for the try itself (see `screen`).
+GUARD_RETRIES: Final = 2
+GUARD_RETRY_BASE: Final = timedelta(milliseconds=500)
+GUARD_RETRY_MIN_SECONDS: Final = 1.0
 
 Route = Literal["answer", "crisis", "unavailable"]
 
@@ -190,20 +198,41 @@ def _unavailable(usage: Usage | None) -> GuardOutcome:
 
 async def screen(transport: Transport, request: GuardRequest) -> GuardOutcome:
     """Classify with a request that is already built, so the loop reserves for the very request
-    that is sent. Never raises except `SpendLimitReached`, which the loop reports."""
-    try:
-        async with asyncio.timeout(GUARD_TIMEOUT_SECONDS):
-            result = await transport.classify(request)
-        # A transport that swallowed the timeout's cancellation may return nothing at all.
-        if not isinstance(result, GuardResult):
+    that is sent. Never raises except `SpendLimitReached`, which the loop reports.
+
+    A call the provider refuses as busy (429 or 529, before any work, so unbilled) is tried again
+    up to `GUARD_RETRIES` times with a jittered, doubling wait. Every try fits in the one
+    `GUARD_TIMEOUT_SECONDS` limit (ADR 0009), so a retry never makes anyone wait longer for the
+    verdict, or for the crisis text, than a guard that doesn't answer at all. Only unbilled tries
+    are repeated, so the one reservation still covers the one call that may be billed."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + GUARD_TIMEOUT_SECONDS
+    attempt = 0
+    while True:
+        try:
+            async with asyncio.timeout_at(deadline):
+                result = await transport.classify(request)
+            # A transport that swallowed the timeout's cancellation may return nothing at all.
+            if not isinstance(result, GuardResult):
+                return _unavailable(None)
+            break
+        except SpendLimitReached:
+            raise
+        except GuardUnavailable as error:
+            wait = backoff_seconds(attempt, GUARD_RETRY_BASE)
+            if (
+                error.unbilled
+                and error.status_code in BUSY_STATUSES
+                and attempt < GUARD_RETRIES
+                and loop.time() + wait + GUARD_RETRY_MIN_SECONDS < deadline
+            ):
+                attempt += 1
+                await asyncio.sleep(wait)
+                continue
+            return _unavailable(error.usage)
+        except Exception:  # Fail closed: no guard answer means no model call.
+            # A timeout is also here. Neither is logged with the message.
             return _unavailable(None)
-    except SpendLimitReached:
-        raise
-    except GuardUnavailable as error:
-        return _unavailable(error.usage)
-    except Exception:  # Fail closed: no guard answer means no model call.
-        # A timeout is also here. Neither is logged with the message.
-        return _unavailable(None)
 
     escalation = escalation_for_verdict(result.category, result.kind)
     panel: Literal["sensitive"] | None = None

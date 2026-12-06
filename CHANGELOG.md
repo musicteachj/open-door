@@ -10,6 +10,78 @@ version (`0.x.y` while the app is being built, `1.0.0` when it is complete).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-06
+
+Open Door is complete. Every planned phase, 0 to 9, is built and has been live on AWS since
+`v0.9.0`, and what remains on the roadmap is the optional stretch list, plus one open item: the full
+live eval run for prompt 2026-11.5. This release adds the follow-ups from a senior AI engineer's
+review of the live app. The safety check's tag can no longer be closed with disguised spellings,
+one visitor can have at most two questions running, a brief overload at the model provider retries
+instead of failing, and no tool may return text a person wrote. The day's sandbox start limit now
+logs a line the shared infrastructure alarms on. The README says the app is live and guides
+reviewers through the code, and `cross-spawn` is updated for three new advisories. No new full live
+eval run: the owner waived it for the guard's busy retries and wider tag escaping (ADR 0023's second
+amendment) and for this release (its third). No prompt, tool description, retrieval, handbook, or
+model ID changed, and CI replays the 2026-11.4 recordings unchanged.
+
+### Security
+
+- **`cross-spawn` updated to 7.1.2** in the web app's lockfile, fixing three Windows command and
+  argument injection advisories published 2026-12-01 to 2026-12-04 (GHSA-ghv9-86vm-4v8m,
+  GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f). Only build and test tools use it, and the image runs
+  on Linux. The `picomatch` exception is removed from the npm audit check, since the advisory is no
+  longer reported at high or critical.
+- **Text a visitor types can't pose as the end of its tag** (senior review follow-up, 2026-12-06).
+  The guard reads the question, and the case summary reads a case's words, inside a tag. The
+  escaping that stops the text from closing or forging that tag now also catches invisible
+  characters in or around the name (Unicode's default ignorables, the Hangul fillers included),
+  extra slashes, a hyphen or space for the underscore, full-width letters, and full-width, small, or
+  look-alike angle brackets, however much padding sits between the bracket and the name. Before,
+  only ASCII spellings were caught. Look-alike letters from other scripts (a Cyrillic letter in the
+  name) still pass, a known limit. Only a `<` ever changes, and the check takes about a millisecond
+  on 8,000 hostile characters.
+- **One visitor can have at most two questions running at once,** across every conversation and
+  persona in their sandbox. A third is refused with a 409 (`too-many-running`) and the owner's
+  approved words, "I'm already answering two of your questions. Wait for one to finish, then ask
+  again.", which match "I'm still answering your last question." The count is of the open streams
+  in the serving process, taken in one step as a turn starts, so requests sent together can't all
+  slip through, and a turn left `running` by a restart blocks nothing. Spending was already capped;
+  this bounds the connections and memory one visitor can hold.
+- **The owner hears when the day's sandbox starts run out.** A start refused because the day's
+  1,000 are used up now logs the fixed line "Sandbox day limit reached" (no address, no count), and
+  `portfolio-infra` turns it into an emailed alarm, so the owner knows new visitors are being turned
+  away until midnight UTC. A visitor at their own hourly or daily limit logs nothing new.
+- **No tool may return text a person wrote.** Every turn is sent the proposal tools, so the tool
+  registry now refuses to load any tool that says its result can carry such text, and a test makes
+  every new tool be judged for it.
+
+### Changed
+
+- **The README says the app is live and shows reviewers around** (senior review follow-up,
+  2026-12-06). It opens with the live address and the walkthrough's poster, adds a diagram of how a
+  question is answered and a "where to look" table into the code, and says in plain words what the
+  scoreboard shows, including that it measured prompt 2026-11.4 while production runs 2026-11.5.
+  `DEPLOY.md`, the roadmap, the backlog, the data inventory, and the project rules no longer say
+  nothing is deployed.
+- **The threat model is current with the deploy.** Phase 9's residual risks are closed against
+  `portfolio-infra`; the deploy role's row is filled in; two accepted risks are added (a
+  compromised deploy could reach the shared server, and the load balancer's access logs keep search
+  words); and the data inventory says those logs keep query strings.
+- **A brief overload at the model provider retries instead of failing** (senior review follow-up).
+  The safety check now tries again up to twice when the provider refuses a call as busy (429 or
+  529, which isn't billed), within its one 10-second limit, so a crisis message never waits longer
+  than before. The assistant's call tries up to twice too, instead of once, and both wait a
+  jittered, doubling time so many turns refused together don't return at once. Recorded eval
+  fixtures replay unchanged. This changes the guard's code, and the owner waived its full live run
+  (2026-12-06, ADR 0023's second amendment); the next full run covers it.
+
+### Fixed
+
+- **A stream test no longer fails on a slow CI runner** (after `v0.9.1`). The test that cancels a
+  question after its turn is saved waited a fixed 0.6 seconds before canceling, and on a slow runner
+  the cancel landed before the turn was saved, so it found no turn to check. It now cancels once the
+  turn exists. This failed `main`'s CI for the `v0.9.1` release; the app itself was not affected.
+
 ## [0.9.1] - 2026-11-28
 
 A polish release after the first deploy. The assistant now shows that it is working from the moment

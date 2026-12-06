@@ -347,3 +347,42 @@ async def test_an_invalid_time_off_input_is_refused_before_any_database_work(
     assert outcome.is_error is True
     assert fragment in outcome.content[0]["text"]
     assert outcome.proposal is None
+
+
+# --- Text a person wrote never reaches a turn that can propose --------------------------------
+
+# Every tool, judged by hand for whether its result can carry text a person wrote. A new tool
+# fails the test below until it is judged here; one that can return such text needs the proposal
+# tools taken from the turn that reads it first (`refuse_person_written_text`).
+JUDGED_FOR_PERSON_WRITTEN_TEXT = {
+    "search_handbook": "the owner's handbook, versioned and loaded by the owner",
+    "get_my_profile": "directory values: seed data, with no route that edits them",
+    "find_people": "directory values: seed data, with no route that edits them",
+    "get_time_off_balance": "figures from the time-off engine",
+    "list_time_off_requests": "dates, types, and statuses; a denial's note is left out",
+    "check_time_off": "figures from the time-off engine",
+    "propose_time_off_request": "the card's fields, from the engine",
+    "propose_time_off_decision": "the card's fields; no note",
+    "propose_cancel_time_off": "the card's fields",
+    "get_my_cases": "case metadata only, never the words",
+    "list_cases": "case metadata only, never the words",
+}
+
+
+def test_every_tool_is_judged_for_person_written_text() -> None:
+    names = {definition["name"] for definition in TOOL_DEFINITIONS}
+
+    assert names == set(JUDGED_FOR_PERSON_WRITTEN_TEXT)
+
+
+def test_a_tool_that_returns_person_written_text_is_refused() -> None:
+    from dataclasses import replace
+
+    from app.ai.tools import handbook
+    from app.ai.tools.registry import refuse_person_written_text
+
+    untrusted = replace(handbook.TOOL, returns_person_written_text=True)
+
+    with pytest.raises(RuntimeError, match="search_handbook can return text a person wrote"):
+        refuse_person_written_text((untrusted,))
+    refuse_person_written_text((handbook.TOOL,))

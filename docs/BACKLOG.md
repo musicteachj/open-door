@@ -434,10 +434,16 @@ digits is caught (Stage 3), and the cleanup job deletes handbook versions no san
 - **`/INDEX.HTML` on a case-insensitive file system** serves the raw template (no nonce, no CSP).
   The Linux image is case-sensitive, so only a `WEB_DIST_DIR` served from a Mac shows it; compare
   with `samefile` if that ever happens. (Phase 8 whole-app review.)
-- **The guard and the case summary make one attempt only.** One 429 or 529 from the provider shows
-  the "safety check unavailable" panel or records `SummaryFailed('transport')`. A bounded app-level
-  retry could fix it, each attempt under its own reservation so the budget still counts every call.
+- **The case summary makes one attempt only.** One 429 or 529 from the provider records
+  `SummaryFailed('transport')`, and HR's "try again" is the retry. A bounded app-level retry could
+  fix it, each attempt under its own reservation so the budget still counts every call. The guard's
+  half is done: a busy guard is tried again twice within its 10-second limit (2026-12-06 review).
   (v0.9.0 release review.)
+- **Busy retries don't read `Retry-After`.** The guard and the assistant call wait their own jittered
+  time (0.25 to 2 seconds) before trying a 429 or 529 again. An organization-wide rate limit that
+  says to wait 20 seconds gets two quick retries that fail the same way. Carry the header on
+  `GuardUnavailable` and `ModelUnavailable`, and skip a retry that would wait past the time left.
+  (2026-12-06 review, round 4.)
 - **An in-stream `overloaded_error` before any text gets no retry.** `classify_status_error` labels
   it unknown, so the turn fails instead of trying again the way a 529 reply does. (v0.9.0 release
   review.)
@@ -491,7 +497,7 @@ Accounted for in Phase 9a (2026-11-20). Each item is done, deferred to the infra
 | The KMS key provider | Closed: not built. Production uses the local provider with the keyring from an SSM SecureString (ADR 0015's amendment). The "production refuses `local`" rule from that ADR does not hold. |
 | The secrets and settings contract | Done: `DEPLOY.md`, one row per setting for the API, the setup, and the cleanup. |
 | ECS task definitions and the cleanup's hourly schedule | Done as written definitions in `DEPLOY.md`; registering them is for the infrastructure phases. |
-| The deploy workflow (OIDC, image to ECR, the setup, the service update) | Deferred to the infrastructure phases. |
+| The deploy workflow (OIDC, image to ECR, the setup, the service update) | Done in Phase 9b (#131): the CI `deploy` job, first run 2026-11-24. |
 | `FORWARDED_ALLOW_IPS` in the task definition | Documented in `DEPLOY.md`; the VPC CIDR is the infrastructure phase's to fill in. |
 | Load balancer idle timeout 120, keep-alive 130 | Documented in `DEPLOY.md`; the load balancer is the infrastructure phase's. |
 | Postgres 16 or later | Closed: Postgres 17 (ADR 0023). |

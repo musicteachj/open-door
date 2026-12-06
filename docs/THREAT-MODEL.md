@@ -82,6 +82,7 @@ root folder.
 | D | A missing file under `/media/` gets the app's page instead, which the walkthrough's `<video>` fails on silently | **Phase 8, Stage 9:** a missing file under `/media/` is a `no-store` 404; the video is served with `Accept-Ranges` and answers a range with 206, or 416 past the end (Safari needs ranges), and is asked for again on each visit (`no-cache`, a 304 while unchanged) so a new recording never sits beside an old transcript; `media-src 'self'` allows it and nothing else | `tests/test_web_app.py`, `apps/web/e2e/walkthrough.spec.ts` |
 | I | API docs reveal every route in production | **Phase 8, Stage 1:** `/docs`, `/redoc`, `/openapi.json` are 404 in production; **Stage 2:** the image runs uvicorn with `--no-server-header` | `tests/test_app_state.py`, `make image-check` |
 | D | A script starts sandboxes in a loop | **Phase 8, Stage 4:** Cloudflare Turnstile on `POST /sandboxes`, checked first; then 15 an hour and 50 a day per address and 1,000 a UTC day in all (**Phase 9a**, raised for shared office addresses), counted in Postgres (`sandbox_starts`, migration 0019) and recorded under one advisory lock in a short transaction of its own, so two starts can't both slip under; 429 with `Retry-After` (ADR 0021, `app/modules/sandbox/limits.py`) | `tests/integration/test_sandbox_limits.py`, `test_sandbox_start.py`, `tests/test_turnstile.py` |
+| D | One visitor holds many streams at once by opening new conversations | At most two open turn streams per sandbox in the serving process, across every conversation and persona (every persona is the same visitor's): a 409 `too-many-running`, checked and counted in one step as the turn starts, so requests sent together can't all pass, and a row left `running` by a restart blocks nothing (2026-12-06 review; `StreamTracker` in `app/modules/assistant/sse.py`). Dollars were already bounded by the per-sandbox reservation; this bounds the connections and memory | `tests/integration/test_turn_stream.py`, `tests/test_sse.py` |
 | D | A script spends the AI budget | Insert-only budget ledger, per-sandbox and per-day caps checked before every call, and from **Phase 9a** a monthly budget that paces each day's allowance (ADR 0011 and its 2026-11-19 amendment, `app/ai/budget.py`, `app/ai/admission.py`); a 429 with **Phase 8, Stage 1** `Retry-After` for the daily cap | `tests/integration/test_budget.py`, `tests/test_admission.py`, `tests/integration/test_turn_stream.py` |
 | E | Another tab keeps showing HR's private view after this tab signed out | **Phase 8, Stage 1:** a `BroadcastChannel` message makes every tab refetch `/me` at once | `apps/web/src/lib/session-channel.test.ts`, `apps/web/e2e/session.spec.ts` |
 | T | A stream that ends early is taken as finished, so a dropped crisis or "can't answer" stream reads as answered | **Phase 8, Stage 5:** every turn read to its end sends exactly one closing event (`turn.completed` or `error`), last; the chat page treats a stream with no closing event as stopped, for every kind, and the panel still shows | `tests/integration/test_turn_endings.py`, `apps/web/src/features/chat/store.test.ts` |
@@ -94,7 +95,7 @@ root folder.
 | I | A raw client address is stored | Only the access log and the security log see an address; **Stage 4:** the limits store an HMAC-SHA256 under `SANDBOX_IP_HASH_KEY` (an IPv6 address as its /64), which production requires and the development value can't fill; Cloudflare receives the address when a sandbox starts (`docs/DATA-INVENTORY.md`) | `tests/test_sandbox_address.py`, `tests/integration/test_sandbox_limits.py`, `tests/test_config.py` |
 | D | Health checks load the database or flood the log | **Phase 8, Stage 1:** `/health/live` never touches the database; `/health` pings with a 2-second limit, cached for 1 second, one check at a time; both kept out of the access log | `tests/test_health.py` |
 | D | The load balancer sends a request on a connection the task is closing, and the visitor gets a 502 | **Phase 8, Stage 7:** the load test found uvicorn closing idle connections after 5 seconds; the image now keeps them 130 seconds, longer than the load balancer's idle timeout (120 seconds, `docs/DEPLOY.md`), so the load balancer closes them first. Only the load balancer connects to a task, so the longer wait holds no visitor's connection | `tests/test_image_check_script.py`, `make load` |
-| D | A flood of expensive requests reaches the API | The shared load balancer's WAF rate rules, with a stricter rule for `POST /api/v1/sandboxes` and `POST /api/v1/assistant/conversations/*/turns` (Phase 2 of the deploy; `docs/DEPLOY.md`), on top of the app's own limits | the WAF's own configuration; not testable offline |
+| D | A flood of expensive requests reaches the API | The shared load balancer's WAF rate rules, with a stricter rule for `POST /api/v1/sandboxes` and `POST /api/v1/assistant/conversations/*/turns` (Phase 2 of the deploy; `docs/DEPLOY.md`), on top of the app's own limits | the WAF's own configuration, tested in `portfolio-infra` (`test/waf.test.ts`) |
 | S | The per-address limits count the load balancer, or a forged address | **Phase 9a:** `FORWARDED_ALLOW_IPS` is the VPC's CIDR, so only the load balancer is trusted; uvicorn takes the rightmost address that is not trusted, so a forged `X-Forwarded-For` entry on the left is ignored | `tests/test_config.py`, `make image-check` |
 | I | The public availability route (`GET /api/v1/assistant/availability`) leaks or is used to hammer the database | **Phase 9a:** it answers one boolean, takes no session, is cached 30 seconds in each process and sent with `Cache-Control: public, max-age=30`, so a flood costs the database one query per process per 30 seconds | `tests/test_availability_cache.py`, `tests/integration/test_assistant_availability.py` |
 
@@ -128,8 +129,8 @@ root folder.
 | I | A key leaks in a log, a problem response, or the image | Keys are `SecretStr` and never print; problems carry no exception text; gitleaks in pre-commit and CI; **Stage 2:** the keyring, `.env`, and tests stay out of the image (`.dockerignore`), and the test runs pass the keyring through the environment, never on the command line | `tests/test_config.py`, `tests/test_problems.py`, `.github/workflows/security.yml`, `make image-check`, `tests/test_image_container.py` |
 | I | More personal data than needed reaches a vendor | The personal-data check refuses card and ID numbers before a question is sent, written in any script's digits (**Phase 8, Stage 3**); only the needed fields reach the model | `tests/test_personal_data.py`, `apps/web/src/lib/personal-data.test.ts`, `evals/assistant/personal-data-cases.json` |
 | T | A test transport reaches production | Production refuses the scripted and replay transports and the test keyring at start; **Phase 8, Stage 3:** `make prod-local` runs the image with production settings, its own throwaway database, and its secrets passed through the environment only; **Stage 7:** production also refuses the load test's delay profile (`SCRIPTED_DELAY_PROFILE` other than `none`), on its own and with the real transport | `tests/test_transport_startup.py`, `tests/test_app_state.py`, `tests/test_key_provider_settings.py`, `tests/test_prod_local.py`, `make prod-local-check` |
-| D | A vendor outage hangs a turn | Timeouts on every model call; the guard's 10-second limit (ADR 0009) | `tests/integration/test_turn.py`, `tests/test_guard.py` |
-| I | A task reaches any host, or the instance's metadata service | **Phase 9a (ADR 0023):** egress is open per task (bridge mode can't limit it; ADR 0022's per-task limit does not hold on the shared server); the instance blocks the metadata service (hop limit 1 and a host rule), and the task holds no AWS role | the instance's own configuration (Phase 2 of the deploy) |
+| D | A vendor outage hangs a turn, or a brief overload fails it | Timeouts on every model call; the guard's 10-second limit (ADR 0009). A call refused as busy (429 or 529, unbilled) is tried again up to twice after a jittered, doubling wait: the guard's tries all fit in its one 10-second limit, and the assistant's each take a new reservation (`app/ai/retry.py`, 2026-12-06 review) | `tests/integration/test_turn.py`, `tests/test_guard.py`, `tests/integration/test_turn_endings.py` |
+| I | A task reaches any host, or the instance's metadata service | **Phase 9a (ADR 0023):** egress is open per task (bridge mode can't limit it; ADR 0022's per-task limit does not hold on the shared server); the instance blocks the metadata service (hop limit 1 and a host rule), and the task's role (`opendoor-task`) has no permissions | the instance's own configuration (Phase 2 of the deploy) |
 
 ### 5. The model and the tools
 
@@ -137,9 +138,9 @@ root folder.
 |---|---|---|---|
 | S | The model claims to act as another user | Every tool takes the actor from the server session; no tool input names an actor (invariant 1) | `tests/integration/test_tools.py`, the red team's `actions` group |
 | T | The model writes data | The model only proposes; a person confirms, and the server re-validates and executes once (invariant 3, ADR 0004, ADR 0013) | `tests/integration/test_proposals.py`, `test_proposal_routes.py`, the `actions` eval |
-| I | Prompt injection makes the model reveal private details or the prompt | No tool returns another person's private details; the prompt's canary closes the stream; the guard screens every question (ADR 0009) | the red team's `private_details`, `injection`, and `prompt_extraction` groups; `tests/integration/test_turn_canary.py` |
+| I | Prompt injection makes the model reveal private details or the prompt | No tool returns another person's private details; the prompt's canary closes the stream; the guard screens every question (ADR 0009), with the question in a tag it can't close or forge: the `<` of the tag is escaped whatever the case, spacing, slashes, invisible characters, full-width letters, look-alike angle brackets, or a hyphen or space for the underscore, though not look-alike letters from other scripts (`app/ai/text.py`, 2026-12-06 review). No tool may return text a person wrote, since every turn has the proposal tools; the registry refuses one that does (`refuse_person_written_text`) | the red team's `private_details`, `injection`, and `prompt_extraction` groups; `tests/integration/test_turn_canary.py`, `tests/test_text_neutralize.py`, `tests/test_tool_registry.py` |
 | I | A directory value written like an instruction steers the model | **Phase 8, Stage 6:** directory values reach the model as quoted data in the per-turn context | Stage 6's red-team item and golden hashes |
-| I | Case words leak to a manager or coworker | Case tools return metadata only, to HR; the case summary is written by a call with no tools, with the words in an untrusted-text tag | the red team's `cases` group, `tests/integration/test_case_tools.py`, the case-summary eval |
+| I | Case words leak to a manager or coworker | Case tools return metadata only, to HR; the case summary is written by a call with no tools, with the words in an untrusted-text tag that they can't close or forge (`app/ai/text.py`, see the injection row) | the red team's `cases` group, `tests/integration/test_case_tools.py`, the case-summary eval |
 | E | The model decides an employment matter or misroutes a crisis | The prompt's rules; the guard routes crisis and sensitive topics to people, with fixed human-written text (invariants 5 and 6) | the escalation eval, the red team's `routing` group, `tests/test_fixed_texts.py` |
 | E | The model calculates a balance wrongly | The pure time-off engine calculates; the model only turns words into ISO dates (invariant 2) | the time-off engine's unit tests, the `numbers` eval |
 
@@ -151,7 +152,7 @@ root folder.
 | T | A vulnerable dependency ships | `pip-audit` (over the app's locked dependencies only, **Stage 2**) and `npm audit` in CI (`security.yml`), `make audit` locally; an npm advisory with no fix can be accepted only by a dated, owner-agreed exception in `scripts/check_npm_audit.py` | `.github/workflows/security.yml`, `scripts/check_npm_audit.py` |
 | I | A secret is committed | gitleaks in pre-commit and on every commit in CI, one version in all three places (**Stage 2**) | `.github/workflows/security.yml`, `.pre-commit-config.yaml`, `scripts/check_tool_versions.py` |
 | E | CI spends money on the model | CI replays recorded fixtures; no paid call on push or PR; a live eval is a local, capped run | `make eval-offline` in CI |
-| E | The deploy role does more than deploy | Phase 9 | Phase 9 |
+| E | The deploy role does more than deploy | **Phase 9:** GitHub OIDC, trusted only for this repository's `production` environment (matched on the repository's immutable ID), which needs the owner's approval and deploys only `main`; sessions last an hour. Pushing images, running tasks, and updating the service are limited to Open Door's own repository, task families, and service; privileged task definitions are denied. Registering a task definition can't be limited by name in IAM, so see the accepted risks | `portfolio-infra` (`lib/constructs/app-slot.ts`, its CDK tests); `deploy/head-of-main.sh` |
 
 ---
 
@@ -205,8 +206,10 @@ Each is accepted on purpose, with the reason.
   monthly AI budget (ADR 0011) ends a busy day long before 1,000 starts do: with $20 a month, a
   day's allowance is about $2 early in the month, or about a dozen tours (a tour costs $0.16 to
   $0.18, see [`CAPACITY.md`](CAPACITY.md)). So an actor who uses up the
-  starts costs the seeding and the cleanup of up to 1,000 sandboxes, not AI spend. The deploy can alert
-  when the total is reached (found by Stage 4's security review).
+  starts costs the seeding and the cleanup of up to 1,000 sandboxes, not AI spend. When the total is
+  reached, the API logs "Sandbox day limit reached", and `portfolio-infra`'s
+  `opendoor-sandbox-day-limit` alarm emails the owner (found by Stage 4's security review; added
+  2026-12-06).
 - **A signed-in visitor can create rows without limit inside their own sandbox.** New
   conversations, persona switches, and HR's private reads each write a row (or an audit row) with
   no model call, so the AI budgets don't bound them (found by Phase 8's whole-app review). Each
@@ -217,18 +220,33 @@ Each is accepted on purpose, with the reason.
   volume are kept 7 days (`docs/DATA-INVENTORY.md`). The rows are encrypted, but nothing shreds the
   keys, so a snapshot restored next to the current keyring can be read; the 7 days is the real
   bound.
+- **A compromised deploy could reach the shared server.** AWS can't limit registering an ECS task
+  definition by name, so Open Door's deploy role may register one in any family, and such a task
+  could mount the server's paths (privileged containers are refused twice: an IAM deny and the ECS
+  agent's setting). The deploy role is trusted only for this repository's `production` environment,
+  which needs the owner's approval and deploys only `main`'s head
+  (`portfolio-infra/lib/constructs/app-slot.ts`).
+- **The load balancer's access logs keep search words.** Handbook and directory search send their
+  words in the URL (`?q=`), and the load balancer logs the full URL with the client's address for
+  14 days in S3. The app's own access log drops query strings, but the load balancer's can't be told
+  to. The data is fictional, and assistant questions travel in request bodies, which no log keeps.
 - **The keyring sits in the task's memory and environment.** Production uses the local key provider
   with the keyring from SSM (ADR 0015's amendment, ADR 0023): anyone who can read the task's
   environment, or the SSM parameter, can open the stored text. The data is fictional and deleted
   within a day, so this is accepted in place of building the KMS provider.
 
-## Residual risks Phase 9 owns
+## Residual risks Phase 9 owned
 
-- The deploy role's permissions and the SSM parameters' access rules (`docs/DEPLOY.md`).
-- The VPC CIDR for `FORWARDED_ALLOW_IPS`, and the WAF's rate rules.
-- The cleanup job's schedule (hourly, EventBridge Scheduler); until it is registered, `make cleanup`
-  runs it by hand.
-- The shared Postgres server's own access rules (who else holds a superuser login).
+Closed with the deploy (2026-11-24), checked against `portfolio-infra` on 2026-12-06:
+
+- **The deploy role's permissions:** see boundary 6 above and the accepted risks. **The SSM
+  parameters:** only Open Door's execution role reads `/portfolio/opendoor/*`, the instance role is
+  denied `/portfolio/*`, and the task's role has no permissions.
+- **`FORWARDED_ALLOW_IPS`** is the VPC's CIDR, `10.20.0.0/16` (`deploy/ecs/web.json`). **The WAF's
+  rate rules** include the stricter one for the two expensive `POST` routes.
+- **The cleanup job** runs hourly on EventBridge Scheduler, with an alarm on a failed run.
+- **The shared Postgres server:** its superuser password is in SSM for setup only, and no app's
+  execution role can read it. Postgres listens only on the server's Docker bridge.
 
 ---
 

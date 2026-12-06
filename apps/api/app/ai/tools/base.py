@@ -74,6 +74,11 @@ class Tool:
     # A proposal tool stores a card for a person to confirm. The turn makes at most one card per
     # model response, so it needs to know which tools these are.
     proposes: bool = False
+    # Whether the result can carry text a person wrote: a note, a case's words, or any field a
+    # visitor can edit. A turn that reads such text must get no proposal tools (an injection in it
+    # could otherwise steer a card), and the turn has no code to take them away, so the registry
+    # refuses any tool that sets this. Directory values are seed data with no edit route.
+    returns_person_written_text: bool = False
 
 
 def text_block(text: str) -> dict[str, Any]:

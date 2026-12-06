@@ -204,6 +204,7 @@ class AnthropicTransport:
                 f"the guard's call failed (status {error.status_code}, {error.type})",
                 usage=NO_USAGE if kind == "unbilled" else None,
                 unbilled=kind == "unbilled",
+                status_code=error.status_code,
             ) from error
         except (APIError, httpx2.HTTPError, json.JSONDecodeError) as error:
             # Connection errors, a body that failed validation, and a 200 whose body is broken JSON

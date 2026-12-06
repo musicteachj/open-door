@@ -6,11 +6,13 @@ that need a client to disconnect, a write to stall, or two requests to overlap a
 `test_turn_stream_connection.py`, which drives the ASGI app directly.
 """
 
+import contextlib
 import json
 import logging
+from collections.abc import Iterator
 from decimal import Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select, text, update
@@ -24,12 +26,15 @@ from app.ai.fixed_texts import (
     BUDGET_SANDBOX_TEXT,
     PERSONAL_DATA_TEXT,
     STILL_ANSWERING_TEXT,
+    TOO_MANY_RUNNING_TEXT,
 )
 from app.ai.prompts.versions import TOOLSET_VERSION
 from app.ai.scripted import DECLINE_TEXT, NOT_FOUND_TEXT, WORKING_NOTE_TEXT, ScriptedTransport
 from app.ai.turn import ConversationNotFound
 from app.db.models import AiConversation, AiMessage, AiSpend, AiTurn, HandbookVersion
 from app.db.tenancy import TenantContext, tenant_session
+from app.modules.assistant.routes import MAX_RUNNING_TURNS
+from app.modules.assistant.sse import StreamTracker
 from app.modules.handbook.search import pinned_version_id
 from app.modules.identity.actor import load_actor
 from tests.integration.conftest import (
@@ -262,6 +267,89 @@ async def test_a_turn_already_running_is_409_turn_running(
     assert response.json()["type"] == "turn-running"
     assert response.json()["detail"] == STILL_ANSWERING_TEXT
     assert len(await turn_rows(app_engine, tenant_id, person_id)) == 1
+
+
+@contextlib.contextmanager
+def open_streams_for(browser: Browser, tenant_id: UUID, count: int) -> Iterator[StreamTracker]:
+    """Count `count` open streams for the sandbox in the app's own tracker, as running turns would,
+    and close them again after, so the app's shutdown has nothing to wait for."""
+    streams = browser.client.app.state.streams  # type: ignore[attr-defined]
+    assert isinstance(streams, StreamTracker)
+    opened = 0
+    try:
+        for _ in range(count):
+            assert streams.try_open(tenant_id, MAX_RUNNING_TURNS)
+            opened += 1
+        yield streams
+    finally:
+        for _ in range(min(opened, streams.open_count_of(tenant_id))):
+            streams.closed(tenant_id)
+
+
+async def test_two_open_streams_is_409_too_many_running(
+    browser: Browser, app_engine: AsyncEngine
+) -> None:
+    """One visitor can't hold many streams at once by opening new conversations."""
+    tenant_id, person_id = sign_in(browser)
+    conversation_id = new_conversation(browser)["id"]
+    with open_streams_for(browser, tenant_id, MAX_RUNNING_TURNS) as streams:
+        response = ask(browser, conversation_id)
+
+        assert response.status_code == 409
+        assert response.json()["type"] == "too-many-running"
+        assert response.json()["detail"] == TOO_MANY_RUNNING_TEXT
+        assert await turn_rows(app_engine, tenant_id, person_id) == []
+        # The refusal counted nothing, and a closed stream makes room again.
+        assert streams.open_count_of(tenant_id) == MAX_RUNNING_TURNS
+        streams.closed(tenant_id)
+        assert ask(browser, conversation_id).status_code == 200
+        assert streams.open_count_of(tenant_id) == MAX_RUNNING_TURNS - 1
+
+
+async def test_a_turn_row_left_running_by_a_dead_process_does_not_count(
+    browser: Browser, app_engine: AsyncEngine
+) -> None:
+    """After a restart, rows still `running` in other conversations block nothing new."""
+    tenant_id, person_id = sign_in(browser)
+    busy = [new_conversation(browser)["id"] for _ in range(MAX_RUNNING_TURNS)]
+    conversation_id = new_conversation(browser)["id"]
+    async with tenant_session(app_engine, TenantContext(tenant_id, person_id)) as db:
+        for busy_id in busy:
+            conversation = await db.get(AiConversation, UUID(busy_id))
+            assert conversation is not None
+            await begin_turn(db, conversation, "left running")
+
+    assert ask(browser, conversation_id).status_code == 200
+
+
+async def test_switching_personas_does_not_get_past_the_running_limit(browser: Browser) -> None:
+    """Every persona in a sandbox is the same visitor, so they share the two."""
+    tenant_id, _ = sign_in(browser, "priya")
+    with open_streams_for(browser, tenant_id, MAX_RUNNING_TURNS):
+        switched = browser.client.put(
+            "/api/v1/session/persona", json={"persona": "dana"}, headers=browser.csrf
+        )
+        assert switched.status_code == 200, switched.text
+        assert browser.client.get("/api/v1/me").json()["personaKey"] == "dana"
+        conversation_id = new_conversation(browser)["id"]
+
+        response = ask(browser, conversation_id)
+
+        assert (response.status_code, response.json()["type"]) == (409, "too-many-running")
+
+
+async def test_another_sandbox_has_its_own_running_limit(browser: Browser) -> None:
+    tenant_id, _ = sign_in(browser)
+    other = uuid4()
+    streams = browser.client.app.state.streams  # type: ignore[attr-defined]
+    assert streams.try_open(other, MAX_RUNNING_TURNS)
+    assert streams.try_open(other, MAX_RUNNING_TURNS)
+    try:
+        assert ask(browser, new_conversation(browser)["id"]).status_code == 200
+    finally:
+        streams.closed(other)
+        streams.closed(other)
+    assert tenant_id != other
 
 
 async def test_a_running_turn_older_than_ten_minutes_is_abandoned_and_does_not_block(

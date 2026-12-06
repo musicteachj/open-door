@@ -84,6 +84,17 @@ PERSONAL_DATA_TEXT: Final = (
     "That looks like a Social Security or card number. Please take it out; I can't take those."
 )
 STILL_ANSWERING_TEXT: Final = "I'm still answering your last question."
+# Sent as the 409's detail when the sandbox already has `MAX_RUNNING_TURNS` questions running, in
+# any conversation of any persona. The owner approved the words on 2026-12-06. Changing a word means
+# approving it again, and setting its date and hash. Not model text, and not a safety message.
+TOO_MANY_RUNNING_TEXT: Final = (
+    "I'm already answering two of your questions. Wait for one to finish, then ask again."
+)
+TOO_MANY_RUNNING_TEXT_AUTHOR: Final = "James Littlefield (owner)"
+TOO_MANY_RUNNING_TEXT_APPROVED_ON: str = "2026-12-06"
+TOO_MANY_RUNNING_TEXT_SHA256: str = (
+    "95a0942d1909a4d20ce3b112cffeeb53c88aab894c91c309c5b0949d4754297c"
+)
 
 # Shown instead of a conversation whose stored text does not open (a changed key, a damaged row),
 # and sent as the 409's detail when a question is sent to one. The owner approved the words on
