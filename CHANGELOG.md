@@ -10,6 +10,14 @@ version (`0.x.y` while the app is being built, `1.0.0` when it is complete).
 
 ## [Unreleased]
 
+### Security
+
+- **`cross-spawn` updated to 7.1.2** in the web app's lockfile, fixing three Windows command and
+  argument injection advisories published 2026-12-01 to 2026-12-04 (GHSA-ghv9-86vm-4v8m,
+  GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f). Only build and test tools use it, and the image runs
+  on Linux. The `picomatch` exception is removed from the npm audit check, since the advisory is no
+  longer reported at high or critical.
+
 ### Changed
 
 - **The README says the app is live and shows reviewers around** (senior review follow-up,
