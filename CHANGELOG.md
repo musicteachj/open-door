@@ -28,10 +28,15 @@ version (`0.x.y` while the app is being built, `1.0.0` when it is complete).
   on 8,000 hostile characters.
 - **One visitor can have at most two questions running at once,** across every conversation and
   persona in their sandbox. A third is refused with a 409 (`too-many-running`) and the owner's
-  words, "You have two questions running already. Wait for one to finish, then ask again." The count
-  is of the open streams in the serving process, taken in one step as a turn starts, so requests sent
-  together can't all slip through, and a turn left `running` by a restart blocks nothing. Spending
-  was already capped; this bounds the connections and memory one visitor can hold.
+  approved words, "I'm already answering two of your questions. Wait for one to finish, then ask
+  again.", which match "I'm still answering your last question." The count is of the open streams
+  in the serving process, taken in one step as a turn starts, so requests sent together can't all
+  slip through, and a turn left `running` by a restart blocks nothing. Spending was already capped;
+  this bounds the connections and memory one visitor can hold.
+- **The owner hears when the day's sandbox starts run out.** A start refused because the day's
+  1,000 are used up now logs the fixed line "Sandbox day limit reached" (no address, no count), and
+  `portfolio-infra` turns it into an emailed alarm, so the owner knows new visitors are being turned
+  away until midnight UTC. A visitor at their own hourly or daily limit logs nothing new.
 - **No tool may return text a person wrote.** Every turn is sent the proposal tools, so the tool
   registry now refuses to load any tool that says its result can carry such text, and a test makes
   every new tool be judged for it.

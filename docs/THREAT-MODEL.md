@@ -206,8 +206,10 @@ Each is accepted on purpose, with the reason.
   monthly AI budget (ADR 0011) ends a busy day long before 1,000 starts do: with $20 a month, a
   day's allowance is about $2 early in the month, or about a dozen tours (a tour costs $0.16 to
   $0.18, see [`CAPACITY.md`](CAPACITY.md)). So an actor who uses up the
-  starts costs the seeding and the cleanup of up to 1,000 sandboxes, not AI spend. No alarm fires yet
-  when the total is reached (found by Stage 4's security review); it is planned in `portfolio-infra`.
+  starts costs the seeding and the cleanup of up to 1,000 sandboxes, not AI spend. When the total is
+  reached, the API logs "Sandbox day limit reached", and `portfolio-infra`'s
+  `opendoor-sandbox-day-limit` alarm emails the owner (found by Stage 4's security review; added
+  2026-12-06).
 - **A signed-in visitor can create rows without limit inside their own sandbox.** New
   conversations, persona switches, and HR's private reads each write a row (or an audit row) with
   no model call, so the AI budgets don't bound them (found by Phase 8's whole-app review). Each

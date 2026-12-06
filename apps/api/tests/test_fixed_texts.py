@@ -407,10 +407,25 @@ def test_every_phase_6_text_has_an_author_and_an_approval_date() -> None:
         date.fromisoformat(approved_on)
 
 
+def test_the_too_many_running_text_is_approved() -> None:
+    message = (
+        "The too-many-running text isn't approved: the owner edits it, then sets "
+        "TOO_MANY_RUNNING_TEXT_APPROVED_ON and TOO_MANY_RUNNING_TEXT_SHA256."
+    )
+    assert fixed_texts.TOO_MANY_RUNNING_TEXT == (
+        "I'm already answering two of your questions. Wait for one to finish, then ask again."
+    )
+    assert fixed_texts.TOO_MANY_RUNNING_TEXT_AUTHOR == "James Littlefield (owner)"
+    assert fixed_texts.TOO_MANY_RUNNING_TEXT_APPROVED_ON == "2026-12-06"
+    date.fromisoformat(fixed_texts.TOO_MANY_RUNNING_TEXT_APPROVED_ON)
+    digest = hashlib.sha256(fixed_texts.TOO_MANY_RUNNING_TEXT.encode()).hexdigest()
+    assert digest == fixed_texts.TOO_MANY_RUNNING_TEXT_SHA256, message
+    assert "\u2014" not in fixed_texts.TOO_MANY_RUNNING_TEXT
+
+
 def test_the_too_many_running_text_names_the_limit() -> None:
     """The refusal says the number in words, so it must change with `MAX_RUNNING_TURNS`."""
     from app.modules.assistant.routes import MAX_RUNNING_TURNS
 
     words = {1: "one", 2: "two", 3: "three", 4: "four"}
-    assert f"You have {words[MAX_RUNNING_TURNS]} questions" in fixed_texts.TOO_MANY_RUNNING_TEXT
-    assert "\u2014" not in fixed_texts.TOO_MANY_RUNNING_TEXT
+    assert f"answering {words[MAX_RUNNING_TURNS]} of your" in fixed_texts.TOO_MANY_RUNNING_TEXT

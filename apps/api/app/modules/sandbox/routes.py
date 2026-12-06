@@ -1,7 +1,8 @@
 """POST /api/v1/sandboxes: start a new sandbox company and sign in to it."""
 
+import logging
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Final
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -21,6 +22,12 @@ from app.modules.sandbox import texts
 from app.modules.sandbox.limits import StartLimitError, StartLimits, address_hash
 from app.modules.sandbox.service import HandbookNotLoadedError, create_sandbox
 from app.modules.sandbox.turnstile import TurnstileVerifier, Verdict
+
+logger = logging.getLogger(__name__)
+
+# Logged on every start refused because the day's total is used up. Matched word for word by the
+# alarm's log filter in `portfolio-infra` (`lib/apps.ts`).
+DAY_LIMIT_LOG_MESSAGE: Final = "Sandbox day limit reached"
 
 router = APIRouter(tags=["sandboxes"])
 
@@ -105,6 +112,12 @@ async def post_sandbox(
             limits,
         )
     except StartLimitError as limit:
+        if limit.scope == "day":
+            # A fixed line, no address or count: `portfolio-infra` turns it into the
+            # `opendoor-sandbox-day-limit` alarm, so the owner hears when new visitors are turned
+            # away until midnight UTC. Changing a word breaks that alarm's filter, and the alarm
+            # needs `LOG_LEVEL` at WARNING or below (production runs INFO).
+            logger.warning(DAY_LIMIT_LOG_MESSAGE)
         raise _limit_problem(limit) from None
     except HandbookNotLoadedError:
         raise HTTPException(
