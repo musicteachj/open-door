@@ -26,6 +26,7 @@ from app.main import create_app
 from app.modules.identity.cookies import SESSION_COOKIE
 from app.modules.sandbox import seed, service, texts
 from app.modules.sandbox.limits import StartLimitError, StartLimits, address_hash
+from app.modules.sandbox.routes import DAY_LIMIT_LOG_MESSAGE
 from app.modules.sandbox.service import create_sandbox
 from app.modules.sandbox.turnstile import DUMMY_TOKEN
 from tests.integration.conftest import BrowserClient, session_cookie
@@ -120,7 +121,10 @@ def retry_after(response: httpx.Response) -> int:
 
 
 async def test_the_sixth_start_in_an_hour_is_refused(
-    database_settings: Settings, created_tenant_ids: list[UUID], owner_engine: AsyncEngine
+    database_settings: Settings,
+    created_tenant_ids: list[UUID],
+    owner_engine: AsyncEngine,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     settings = limited(database_settings, sandbox_starts_per_hour=5)
     address = fresh_address()
@@ -133,6 +137,8 @@ async def test_the_sixth_start_in_an_hour_is_refused(
     problem = sixth.json()
     assert problem["type"] == "sandbox-start-limit"
     assert problem["detail"] == texts.START_LIMIT_TEXT.format(wait="about 1 hour")
+    # One visitor at their own limit is not the day's total: no alarm line.
+    assert DAY_LIMIT_LOG_MESSAGE not in [record.getMessage() for record in caplog.records]
     # The oldest start in the hour was seconds ago, so the wait is just under an hour.
     assert 3590 <= retry_after(sixth) <= 3600
     assert await rows_for(owner_engine, address_hash(key_of(settings), address)) == 5
@@ -220,7 +226,10 @@ async def test_a_start_older_than_a_day_does_not_count(
 
 
 async def test_the_start_that_exceeds_the_days_total_is_refused(
-    database_settings: Settings, created_tenant_ids: list[UUID], owner_engine: AsyncEngine
+    database_settings: Settings,
+    created_tenant_ids: list[UUID],
+    owner_engine: AsyncEngine,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     async with owner_engine.connect() as connection:
         so_far: int = (
@@ -242,6 +251,11 @@ async def test_the_start_that_exceeds_the_days_total_is_refused(
     assert refused.status_code == 429
     assert refused.json()["type"] == "sandbox-day-limit"
     assert refused.json()["detail"] == texts.DAY_LIMIT_TEXT
+    # The fixed line the infrastructure's alarm matches word for word, logged once for this refusal.
+    # `portfolio-infra`'s filter is written for these exact words.
+    assert DAY_LIMIT_LOG_MESSAGE == "Sandbox day limit reached"
+    lines = [r for r in caplog.records if r.getMessage() == DAY_LIMIT_LOG_MESSAGE]
+    assert [(r.levelname, r.name) for r in lines] == [("WARNING", "app.modules.sandbox.routes")]
     async with tenant_session(owner_engine, NO_TENANT) as db:
         now = await database_now(db)
     assert abs(retry_after(refused) - seconds_until_next_utc_day(now)) <= 5

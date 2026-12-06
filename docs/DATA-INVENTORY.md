@@ -27,7 +27,8 @@ row contents. The deployment runs it hourly (EventBridge Scheduler; `docs/DEPLOY
 the database's own rows, and each is kept on a timer of its own:
 
 - **Application logs** go to CloudWatch Logs and are kept 14 days. They carry client IP addresses
-  (the security log's `clientIp` and uvicorn's access log line) and no conversation content.
+  (the security log's `clientIp` and uvicorn's access log line) and no conversation content. A log
+  filter counts the fixed line "Sandbox day limit reached" for an alarm; it carries no address.
 - **Load balancer access logs** go to an S3 bucket and are kept 14 days. They carry client IP
   addresses and full request URLs, query strings included, so a handbook or directory search's
   words (`?q=`) are kept there too (an accepted risk in `docs/THREAT-MODEL.md`).
