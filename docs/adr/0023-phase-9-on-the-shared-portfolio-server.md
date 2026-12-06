@@ -91,8 +91,8 @@ full set passes unchanged and still tests the plumbing and the graders. What goe
 same as for prompt 2026-11.5: the live model's answers. The next full `FRESH=1 PRUNE=1` run covers
 both changes.
 
-Amended 2026-12-06 (`v0.9.2`): **the release's full eval run is waived** (James, 2026-12-06), the
-third waiver. `v0.9.2` ships the second amendment's guard changes, the per-visitor limit on running
+Amended 2026-12-06 (`v1.0.0`): **the release's full eval run is waived** (James, 2026-12-06), the
+third waiver. `v1.0.0` ships the second amendment's guard changes, the per-visitor limit on running
 questions, the day-limit log line, and docs; none changes what the model is asked except the guard's
 escaping of disguised tags, and every recorded input replays unchanged. Prompt 2026-11.5 and these
 guard changes stay unmeasured by a live run until the next full `FRESH=1 PRUNE=1` run.
