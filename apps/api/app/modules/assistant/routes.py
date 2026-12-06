@@ -8,10 +8,11 @@ person's IDs are a 404 here, never a 403, and an ID can't be probed.
 **The stream's checks run before it opens**, each a problem response and not an event, in the
 spec's order: the conversation (404), its pins (409 `conversation-outdated`), the question (422, and
 422 `personal-data`), a conversation too long to continue (409 `history-too-long`), a turn already
-running (409 `turn-running`), and the budget (429). The
-`running` check is a read, and the budget is checked before the turn's row is added, so a refused
-request leaves nothing behind. A race between these checks and the start can still end inside the
-stream, as an `error` event.
+running (409 `turn-running`), and the budget (429), then, as the turn starts, too many running in
+the sandbox (409 `too-many-running`, counted in this process's open streams). The `running` check is
+a read, and the budget is checked before the turn's row is added, so a
+refused request leaves nothing behind. A race between these checks and the start can still end
+inside the stream, as an `error` event.
 """
 
 import asyncio
@@ -21,7 +22,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 from uuid import UUID
 
 import anyio
@@ -70,6 +71,7 @@ from app.ai.fixed_texts import (
     ERROR_TEXTS,
     PERSONAL_DATA_TEXT,
     STILL_ANSWERING_TEXT,
+    TOO_MANY_RUNNING_TEXT,
     UNREADABLE_CONVERSATION_TEXT,
     hr_contact,
 )
@@ -179,6 +181,10 @@ def personal_data_refusal() -> ProblemError:
 
 
 CURRENT_ERRORS = problem_responses(status.HTTP_401_UNAUTHORIZED)
+# The most turn streams one sandbox (one visitor, with all its personas) may have open at once in
+# this process. The text (`TOO_MANY_RUNNING_TEXT`) says "two", so the two change together.
+MAX_RUNNING_TURNS: Final = 2
+
 CREATE_ERRORS = problem_responses(status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN)
 FEEDBACK_ERRORS = problem_responses(
     status.HTTP_401_UNAUTHORIZED,
@@ -844,6 +850,10 @@ def still_answering_refusal() -> ProblemError:
     return ProblemError(status.HTTP_409_CONFLICT, "turn-running", STILL_ANSWERING_TEXT)
 
 
+def too_many_running_refusal() -> ProblemError:
+    return ProblemError(status.HTTP_409_CONFLICT, "too-many-running", TOO_MANY_RUNNING_TEXT)
+
+
 @dataclass
 class StreamSlot:
     """Holds the stream a request made, so that the request's end can close it whether or not the
@@ -908,9 +918,16 @@ async def start_turn_stream(
         keys=keys,
     )
 
+    # At most `MAX_RUNNING_TURNS` open streams per sandbox in this process, so one visitor can't
+    # hold many streams, and their database work, at once by opening new conversations or switching
+    # personas (every persona in a sandbox is the same visitor's). Checked and counted in one step
+    # with no `await` between, so requests that arrive together can't all pass.
+    owner = actor.tenant_id
+
     async def start() -> TurnStream:
         # Counted from the start, so the shutdown's drain waits for a turn still being added.
-        streams.opened()
+        if not streams.try_open(owner, MAX_RUNNING_TURNS):
+            raise too_many_running_refusal()
         try:
             run = await start_turn_run(
                 deps,
@@ -924,9 +941,10 @@ async def start_turn_stream(
                 heartbeat_seconds=settings.ai_heartbeat_seconds,
                 tracker=streams,
                 counted=True,
+                owner=owner,
             )
         except BaseException as error:
-            streams.closed()  # No stream took over the count.
+            streams.closed(owner)  # No stream took over the count.
             if isinstance(error, TurnRunning):
                 raise still_answering_refusal() from None  # Another request won the race.
             if isinstance(error, ConversationOutdated):

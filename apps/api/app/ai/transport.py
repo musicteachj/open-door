@@ -274,13 +274,22 @@ class GuardUnavailable(Exception):  # noqa: N818
     billed). The caller keeps the reservation and doesn't settle it to zero.
 
     `unbilled` marks a call the provider refused before any work: its usage is zero, so the
-    reservation settles to $0.
+    reservation settles to $0. `status_code` is the HTTP status of a refused call, when there was
+    one, so a busy refusal (429 or 529) can be tried again.
     """
 
-    def __init__(self, message: str, *, usage: Usage | None = None, unbilled: bool = False) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        usage: Usage | None = None,
+        unbilled: bool = False,
+        status_code: int | None = None,
+    ) -> None:
         super().__init__(message)
         self.usage = usage
         self.unbilled = unbilled
+        self.status_code = status_code
 
 
 # --- The guard's answer -----------------------------------------------------------------------
