@@ -439,6 +439,19 @@ digits is caught (Stage 3), and the cleanup job deletes handbook versions no san
   fix it, each attempt under its own reservation so the budget still counts every call. The guard's
   half is done: a busy guard is tried again twice within its 10-second limit (2026-12-06 review).
   (v0.9.0 release review.)
+- **A late guard retry can keep its reservation.** A retry starts when its wait plus 1 second fits
+  before the guard's 10-second limit, but a call often takes longer than 1 second, so a late retry
+  can time out. A timeout's cost is unknown, so the turn keeps the guard's reservation (a fraction
+  of a cent) where the busy refusal alone would have settled to $0. Require a realistic margin, such
+  as the guard's p95. (`v1.0.0` release review.)
+- **The two-question limit counts open streams, not running turns.** `TurnStream.aclose` frees the
+  sandbox's place when its stop's time limit ends, even if the turn is still finishing a slow step,
+  so a visitor who drops the connection then can briefly have a third turn running. Free the place
+  when the turn's task finishes instead. (`v1.0.0` release review.)
+- **The two-question limit is per server process.** `StreamTracker` lives in one process, and
+  production runs one process per task. More workers or tasks would give each visitor two per
+  process while the refusal says two. Say so next to `MAX_RUNNING_TURNS` and in `DEPLOY.md`, or
+  refuse more than one worker at startup. (`v1.0.0` release review.)
 - **Busy retries don't read `Retry-After`.** The guard and the assistant call wait their own jittered
   time (0.25 to 2 seconds) before trying a 429 or 529 again. An organization-wide rate limit that
   says to wait 20 seconds gets two quick retries that fail the same way. Carry the header on
