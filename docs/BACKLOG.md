@@ -491,7 +491,7 @@ Accounted for in Phase 9a (2026-11-20). Each item is done, deferred to the infra
 | The KMS key provider | Closed: not built. Production uses the local provider with the keyring from an SSM SecureString (ADR 0015's amendment). The "production refuses `local`" rule from that ADR does not hold. |
 | The secrets and settings contract | Done: `DEPLOY.md`, one row per setting for the API, the setup, and the cleanup. |
 | ECS task definitions and the cleanup's hourly schedule | Done as written definitions in `DEPLOY.md`; registering them is for the infrastructure phases. |
-| The deploy workflow (OIDC, image to ECR, the setup, the service update) | Deferred to the infrastructure phases. |
+| The deploy workflow (OIDC, image to ECR, the setup, the service update) | Done in Phase 9b (#131): the CI `deploy` job, first run 2026-11-24. |
 | `FORWARDED_ALLOW_IPS` in the task definition | Documented in `DEPLOY.md`; the VPC CIDR is the infrastructure phase's to fill in. |
 | Load balancer idle timeout 120, keep-alive 130 | Documented in `DEPLOY.md`; the load balancer is the infrastructure phase's. |
 | Postgres 16 or later | Closed: Postgres 17 (ADR 0023). |

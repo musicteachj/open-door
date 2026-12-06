@@ -221,12 +221,11 @@ The handbook is fictional company policy and is labeled as demo content, not leg
 
 ## Deployment
 
-Open Door deploys to AWS (ECS on the shared portfolio EC2 server, one task behind the shared load
-balancer) as the very last step, when the owner deploys all portfolio apps together. The deploy
-files (`deploy/`) and the CI `deploy` job exist ([`docs/DEPLOY.md`](docs/DEPLOY.md)). A deploy runs
-only for a release merged into `main` (or a run by hand on `main`), and it waits for the owner's
-approval in the `production` environment. Open Door goes live in the portfolio's Phase 3 (Task 5);
-until then nothing is deployed.
+Open Door is live at https://opendoor.jameslittlefield.net, on AWS (ECS on the shared portfolio EC2
+server, one task behind the shared load balancer), since 2026-11-24. The deploy files (`deploy/`)
+and the CI `deploy` job are described in [`docs/DEPLOY.md`](docs/DEPLOY.md). A deploy runs only for
+a release merged into `main` (or a run by hand on `main`), and it waits for the owner's approval in
+the `production` environment. The shared infrastructure lives in the `portfolio-infra` repository.
 
 ---
 
